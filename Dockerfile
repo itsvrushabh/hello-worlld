@@ -7,7 +7,8 @@ ARG BLOOD_VERSION=0.0.28
 ENV DEBIAN_FRONTEND=noninteractive
 ENV PATH="/root/.blood/bin:${PATH}"
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends \
     ca-certificates \
     clang \
     curl \
@@ -17,7 +18,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gzip \
     && rm -rf /var/lib/apt/lists/*
 
-RUN curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh -o /tmp/install.sh \
+RUN curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v${BLOOD_VERSION}/tools/install/install.sh" -o /tmp/install.sh \
     && sh /tmp/install.sh --version "${BLOOD_VERSION}" \
     && rm -f /tmp/install.sh \
     && blood --version
@@ -33,19 +34,27 @@ FROM builder AS test
 ENV XDG_CACHE_HOME=/tmp/blood-cache
 CMD ["blood", "test"]
 
-FROM ubuntu:${UBUNTU_VERSION} AS runtime
-ENV DEBIAN_FRONTEND=noninteractive
+FROM blood-toolchain AS rootfs
+COPY --from=builder /app/server /rootfs/app/server
+RUN set -eu; \
+    ldd /rootfs/app/server | awk ' \
+      /=> \// { print $3 } \
+      /^\t\// { print $1 } \
+    ' | sort -u | while read -r lib; do \
+      dest="/rootfs${lib}"; \
+      mkdir -p "$(dirname "$dest")"; \
+      cp -L "$lib" "$dest"; \
+    done
+
+FROM scratch AS runtime
 ENV PORT=8080
 
-RUN useradd --system --no-create-home --shell /usr/sbin/nologin app
+COPY --from=rootfs /rootfs /
 
-WORKDIR /app
-COPY --from=builder /app/server /app/server
-
-USER app
+USER 65532:65532
 EXPOSE 8080
 
 HEALTHCHECK --interval=15s --timeout=3s --start-period=3s --retries=3 \
-    CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/${PORT:-8080} && printf 'GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 && grep -q '200 OK' <&3"]
+    CMD ["/app/server", "--healthcheck"]
 
 ENTRYPOINT ["/app/server"]

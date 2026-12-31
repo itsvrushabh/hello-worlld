@@ -29,7 +29,7 @@ jobs:
 
       - name: Install Blood
         run: |
-          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh -o /tmp/install.sh
+          curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v${BLOOD_VERSION}/tools/install/install.sh" -o /tmp/install.sh
           sh /tmp/install.sh --version "$BLOOD_VERSION"
           rm -f /tmp/install.sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
@@ -56,5 +56,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build runtime image
-        run: docker build --target runtime -t blood-hello-web:ci .
+      - name: Build and smoke-test runtime image
+        run: |
+          docker build --target runtime -t blood-hello-web:ci .
+          docker run -d --name smoke -p 127.0.0.1:8080:8080 blood-hello-web:ci
+          trap 'docker rm -f smoke >/dev/null 2>&1 || true' EXIT
+          sleep 1
+          docker exec smoke /app/server --healthcheck
+          curl -fsS http://127.0.0.1:8080/health | grep -q '"status":"ok"'
