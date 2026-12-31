@@ -1,0 +1,244 @@
+/// Simple HTTP/1.1 web app written in Blood using only `std`.
+namespace hello_web
+
+pub struct Request {
+    pub method: str,
+    pub path: str,
+    pub query: str,
+}
+
+pub fn parse_port(raw: Option<str>, fallback: u16) -> u16 {
+    let .Some(text) = raw else { return fallback }
+    let trimmed = text.trim()
+    if trimmed.is_empty() { return fallback }
+    let parsed = std.num.parse_u64(trimmed) ?? 0
+    if parsed == 0 || parsed > 65535 {
+        fallback
+    } else {
+        parsed.to_u16()
+    }
+}
+
+pub fn parse_request_line(raw: str) -> Option<Request> {
+    let lines = raw.split("\r\n")
+    let .Some(first) = lines.get_view(0) else { return .None }
+    let line = first.to_owned()
+    let parts = line.split(" ")
+    if parts.len() < 2 { return .None }
+    let method = parts[0].trim().clone()
+    let target = parts[1].trim().clone()
+    if method.is_empty() || target.is_empty() { return .None }
+    let (path, query) = split_target(target)
+    .Some(Request { method, path, query })
+}
+
+pub fn split_target(target: str) -> (str, str) {
+    let idx = try target.find("?")
+    match idx {
+        .Ok(pos) => (target[0..pos].clone(), target[(pos + 1)..target.len()].clone()),
+        .Err(_) => (target.clone(), ""),
+    }
+}
+
+pub fn query_param(query: str, key: str) -> Option<str> {
+    if query.is_empty() { return .None }
+    for pair in query.split("&") {
+        let eq = try pair.find("=")
+        if eq is .Ok(pos) {
+            let k = pair[0..pos]
+            if k == key {
+                return .Some(pair[(pos + 1)..pair.len()].clone())
+            }
+        }
+    }
+    .None
+}
+
+pub fn json_escape(input: str) -> str {
+    let out = ""
+    for i in 0..input.len() {
+        let b = input.byte(i)
+        if b == '"' {
+            out.push("\\\"")
+        } else if b == '\\' {
+            out.push("\\\\")
+        } else if b == '\n' {
+            out.push("\\n")
+        } else if b == '\r' {
+            out.push("\\r")
+        } else if b == '\t' {
+            out.push("\\t")
+        } else if b >= 0x20 {
+            out.push(input[i..(i + 1)])
+        }
+    }
+    out
+}
+
+pub fn html_escape(input: str) -> str {
+    let out = ""
+    for i in 0..input.len() {
+        let b = input.byte(i)
+        if b == '&' {
+            out.push("&amp;")
+        } else if b == '<' {
+            out.push("&lt;")
+        } else if b == '>' {
+            out.push("&gt;")
+        } else if b == '"' {
+            out.push("&quot;")
+        } else {
+            out.push(input[i..(i + 1)])
+        }
+    }
+    out
+}
+
+pub fn http_response(status: str, content_type: str, body: str) -> str {
+    "HTTP/1.1 $status\r\nContent-Type: $content_type\r\nContent-Length: ${body.len()}\r\nConnection: close\r\n\r\n$body"
+}
+
+pub fn home_html(name: str) -> str {
+    let safe_name = html_escape(name)
+    """
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hello from Blood</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0d1117; color: #e6edf3; }
+    main { max-width: 34rem; padding: 2rem 2.25rem; border: 1px solid #30363d; border-radius: 12px; background: #161b22; }
+    h1 { margin: 0 0 0.75rem; font-size: 1.75rem; color: #f85149; }
+    p { line-height: 1.5; color: #c9d1d9; }
+    code { background: #0d1117; padding: 0.15rem 0.4rem; border-radius: 6px; font-size: 0.9rem; }
+    ul { padding-left: 1.2rem; color: #c9d1d9; }
+    a { color: #58a6ff; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Hello, $safe_name!</h1>
+    <p>Served directly by a native Blood HTTP/1.1 binary running in Docker.</p>
+    <ul>
+      <li><a href="/health"><code>GET /health</code></a> - health check JSON</li>
+      <li><a href="/api/hello?name=Blood"><code>GET /api/hello?name=Blood</code></a> - greeting API</li>
+    </ul>
+  </main>
+</body>
+</html>
+"""
+}
+
+pub fn route_request(req: Request) -> str {
+    if req.method != "GET" && req.method != "HEAD" {
+        return http_response("405 Method Not Allowed", "application/json; charset=utf-8", "{\"error\":\"method not allowed\"}\n")
+    }
+    let name = query_param(req.query, "name") ?? "World"
+    let body = match req.path {
+        "/" => return http_response("200 OK", "text/html; charset=utf-8", home_html(name)),
+        "/health" => "{\"status\":\"ok\"}\n",
+        "/api/hello" => {
+            let safe = json_escape(name)
+            "{\"message\":\"Hello, $safe!\",\"runtime\":\"blood\"}\n"
+        },
+        _ => return http_response("404 Not Found", "application/json; charset=utf-8", "{\"error\":\"not found\"}\n"),
+    }
+    http_response("200 OK", "application/json; charset=utf-8", body)
+}
+
+pub fn handle_connection(move client: std.os.Fd) needs { std.sys.Net } fails { std.sys.IoError } {
+    defer std.sys.Net.close_quiet(move client)
+    let rx = std.bytes.Bytes.with_capacity(8192)
+    let n = std.sys.Net.recv_upto(client, mut rx, 8192)?
+    if n == 0 { return }
+    let raw = rx.to_str() ?? ""
+    let resp = match parse_request_line(raw) {
+        .Some(req) => route_request(req),
+        .None => http_response("400 Bad Request", "application/json; charset=utf-8", "{\"error\":\"bad request\"}\n"),
+    }
+    std.sys.Net.send(client, resp)?
+}
+
+pub fn serve_forever(port: u16) needs { std.sys.Net, std.sys.Stdio } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.unspecified(port), std.sys.ListenOptions {})?
+    defer std.sys.Net.close_quiet(move listener)
+    std.sys.Stdio.eprintln("blood web server listening on http://0.0.0.0:$port")
+    while true {
+        let client = std.sys.Net.accept(listener)?
+        try {
+            handle_connection(move client)?
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("connection error")
+            },
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Net, std.sys.Env, std.sys.Stdio } {
+    let port = parse_port(std.sys.Env.var("PORT"), 8080)
+    try {
+        serve_forever(port)?
+        0
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("server error")
+            1
+        },
+    }
+}
+
+test "parse_port handles defaults and bounds" {
+    assert parse_port(.None, 8080) == 8080
+    assert parse_port(.Some(""), 8080) == 8080
+    assert parse_port(.Some("3000"), 8080) == 3000
+    assert parse_port(.Some(" 9090 "), 8080) == 9090
+    assert parse_port(.Some("0"), 8080) == 8080
+    assert parse_port(.Some("70000"), 8080) == 8080
+    assert parse_port(.Some("abc"), 8080) == 8080
+}
+
+test "parse_request_line splits method path and query" {
+    let .Some(req) = parse_request_line("GET /api/hello?name=Ada HTTP/1.1\r\nHost: localhost\r\n\r\n") else {
+        assert false
+        return
+    }
+    assert req.method == "GET"
+    assert req.path == "/api/hello"
+    assert req.query == "name=Ada"
+}
+
+test "query_param finds value" {
+    assert query_param("a=1&name=Blood&b=2", "name") == .Some("Blood")
+    assert query_param("a=1", "name") == .None
+    assert query_param("", "name") == .None
+}
+
+test "json_escape and html_escape sanitize text" {
+    assert json_escape("a\"b\\c\n") == "a\\\"b\\\\c\\n"
+    assert html_escape("<a & \"b\">") == "&lt;a &amp; &quot;b&quot;&gt;"
+}
+
+test "route_request serves html health api 404 and 405" {
+    let home = route_request(Request { method: "GET", path: "/", query: "name=Dev" })
+    assert home.starts_with("HTTP/1.1 200 OK")
+    assert home.contains("text/html")
+    assert home.contains("Hello, Dev!")
+
+    let health = route_request(Request { method: "GET", path: "/health", query: "" })
+    assert health.starts_with("HTTP/1.1 200 OK")
+    assert health.contains("{\"status\":\"ok\"}")
+
+    let hello = route_request(Request { method: "GET", path: "/api/hello", query: "name=Blood" })
+    assert hello.starts_with("HTTP/1.1 200 OK")
+    assert hello.contains("\"message\":\"Hello, Blood!\"")
+
+    let missing = route_request(Request { method: "GET", path: "/nope", query: "" })
+    assert missing.starts_with("HTTP/1.1 404 Not Found")
+
+    let denied = route_request(Request { method: "POST", path: "/health", query: "" })
+    assert denied.starts_with("HTTP/1.1 405 Method Not Allowed")
+}

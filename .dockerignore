@@ -1,0 +1,6 @@
+.git
+.blood
+target
+*.md
+docker-compose.yaml
+.dockerignore

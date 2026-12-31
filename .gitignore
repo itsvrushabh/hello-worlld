@@ -1,0 +1,19 @@
+# Blood build and local cache artifacts
+.blood/
+target/
+server
+*.exe
+*.o
+*.a
+*.so
+*.dylib
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Logs and OS files
+*.log
+.DS_Store
+Thumbs.db
