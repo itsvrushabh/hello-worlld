@@ -167,8 +167,39 @@ pub fn serve_forever(port: u16) needs { std.sys.Net, std.sys.Stdio } fails { std
     }
 }
 
+pub fn has_healthcheck_flag(args: [str]) -> bool {
+    for arg in args {
+        if arg == "--healthcheck" { return true }
+    }
+    false
+}
+
+pub fn is_healthy_response(raw: str) -> bool {
+    let lines = raw.split("\r\n")
+    let .Some(status) = lines.get_view(0) else { return false }
+    status.to_owned().starts_with("HTTP/1.1 200 OK")
+}
+
+pub fn healthcheck(port: u16) -> bool needs { std.sys.Net } {
+    try {
+        let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+        defer std.sys.Net.close_quiet(move fd)
+        std.sys.Net.send(fd, "GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")?
+        let rx = std.bytes.Bytes.with_capacity(512)
+        let n = std.sys.Net.recv_upto(fd, mut rx, 512)?
+        if n == 0 { return false }
+        is_healthy_response(rx.to_str() ?? "")
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
 pub fn main() -> u8 needs { std.sys.Net, std.sys.Env, std.sys.Stdio } {
     let port = parse_port(std.sys.Env.var("PORT"), 8080)
+    let args = std.os.args()
+    if has_healthcheck_flag(args.view_of()) {
+        return if healthcheck(port) { 0 } else { 1 }
+    }
     try {
         serve_forever(port)?
         0
@@ -198,6 +229,16 @@ test "parse_request_line splits method path and query" {
     assert req.method == "GET"
     assert req.path == "/api/hello"
     assert req.query == "name=Ada"
+}
+
+test "has_healthcheck_flag and is_healthy_response validate probe" {
+    assert has_healthcheck_flag(["--healthcheck"])
+    assert !has_healthcheck_flag(["--other"])
+    assert !has_healthcheck_flag([])
+
+    assert is_healthy_response("HTTP/1.1 200 OK\r\nContent-Length: 16\r\n\r\n{\"status\":\"ok\"}\n")
+    assert !is_healthy_response("HTTP/1.1 500 Internal Server Error\r\n\r\n200 OK")
+    assert !is_healthy_response("")
 }
 
 test "route_request serves ui on root and /ui plus health 404 and 405" {
