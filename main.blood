@@ -40,103 +40,87 @@ pub fn split_target(target: str) -> (str, str) {
     }
 }
 
-pub fn query_param(query: str, key: str) -> Option<str> {
-    if query.is_empty() { return .None }
-    for pair in query.split("&") {
-        let eq = try pair.find("=")
-        if eq is .Ok(pos) {
-            let k = pair[0..pos]
-            if k == key {
-                return .Some(pair[(pos + 1)..pair.len()].clone())
-            }
-        }
-    }
-    .None
-}
-
-pub fn json_escape(input: str) -> str {
-    let out = ""
-    for i in 0..input.len() {
-        let b = input.byte(i)
-        if b == '"' {
-            out.push("\\\"")
-        } else if b == '\\' {
-            out.push("\\\\")
-        } else if b == '\n' {
-            out.push("\\n")
-        } else if b == '\r' {
-            out.push("\\r")
-        } else if b == '\t' {
-            out.push("\\t")
-        } else if b >= 0x20 {
-            out.push(input[i..(i + 1)])
-        }
-    }
-    out
-}
-
-pub fn html_escape(input: str) -> str {
-    let out = ""
-    for i in 0..input.len() {
-        let b = input.byte(i)
-        if b == '&' {
-            out.push("&amp;")
-        } else if b == '<' {
-            out.push("&lt;")
-        } else if b == '>' {
-            out.push("&gt;")
-        } else if b == '"' {
-            out.push("&quot;")
-        } else {
-            out.push(input[i..(i + 1)])
-        }
-    }
-    out
-}
-
 pub fn http_response(status: str, content_type: str, body: str) -> str {
     "HTTP/1.1 $status\r\nContent-Type: $content_type\r\nContent-Length: ${body.len()}\r\nConnection: close\r\n\r\n$body"
 }
 
-pub fn parse_style(raw: Option<str>) -> hello_example.Style {
-    let .Some(text) = raw else { return hello_example.Style.Friendly }
-    if text.trim() == "formal" {
-        hello_example.Style.Formal
-    } else {
-        hello_example.Style.Friendly
-    }
-}
-
-pub fn home_html(name: str, style: hello_example.Style) -> str {
-    let greeting = html_escape(hello_example.format_greeting(name, style))
+pub fn ui_example_html() -> str {
     """
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Hello from Blood</title>
+  <title>Blood UI Example</title>
   <style>
     :root { color-scheme: dark; font-family: system-ui, sans-serif; }
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0d1117; color: #e6edf3; }
-    main { max-width: 34rem; padding: 2rem 2.25rem; border: 1px solid #30363d; border-radius: 12px; background: #161b22; }
-    h1 { margin: 0 0 0.75rem; font-size: 1.75rem; color: #f85149; }
-    p { line-height: 1.5; color: #c9d1d9; }
-    code { background: #0d1117; padding: 0.15rem 0.4rem; border-radius: 6px; font-size: 0.9rem; }
-    ul { padding-left: 1.2rem; color: #c9d1d9; }
-    a { color: #58a6ff; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 1.5rem; background: #0d1117; color: #e6edf3; }
+    main { width: 100%; max-width: 44rem; padding: 2rem; border: 1px solid #30363d; border-radius: 12px; background: #161b22; }
+    h1 { margin: 0 0 0.5rem; font-size: 1.6rem; color: #f85149; }
+    h2 { margin: 1.5rem 0 0.5rem; font-size: 1.05rem; color: #e6edf3; }
+    p { line-height: 1.5; color: #c9d1d9; margin: 0.4rem 0 1rem; }
+    .card { padding: 1rem 1.25rem; border: 1px solid #30363d; border-radius: 10px; background: #0d1117; }
+    .row { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin-top: 0.75rem; }
+    button { cursor: pointer; border: 1px solid #30363d; border-radius: 8px; padding: 0.45rem 0.9rem; background: #21262d; color: #e6edf3; font: inherit; }
+    button:hover { background: #30363d; }
+    button.primary { border-color: #f85149; background: #da3633; color: #fff; }
+    button.primary:hover { background: #f85149; }
+    pre { overflow-x: auto; padding: 1rem; border-radius: 10px; border: 1px solid #30363d; background: #0d1117; color: #c9d1d9; font-size: 0.85rem; line-height: 1.45; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .muted { color: #8b949e; font-size: 0.9rem; }
   </style>
 </head>
 <body>
   <main>
-    <h1>$greeting</h1>
-    <p>Served directly by a native Blood HTTP/1.1 binary running in Docker.</p>
-    <ul>
-      <li><a href="/health"><code>GET /health</code></a> - health check JSON</li>
-      <li><a href="/api/hello?name=Blood"><code>GET /api/hello?name=Blood</code></a> - friendly greeting API</li>
-      <li><a href="/api/hello?name=Ada&amp;style=formal"><code>GET /api/hello?name=Ada&amp;style=formal</code></a> - formal greeting API</li>
-    </ul>
+    <h1>Blood <code>pkg/ui</code> Counter</h1>
+    <p>Interactive preview of the official <code>pkg/ui</code> counter app running in Docker.</p>
+
+    <h2>Counter preview</h2>
+    <div class="card">
+      <div id="count">Clicked 0 times</div>
+      <div class="row">
+        <button class="primary" id="add" type="button">Add one</button>
+        <button id="reset" type="button">Reset</button>
+      </div>
+    </div>
+
+    <h2>Blood <code>pkg/ui</code> source (native desktop window)</h2>
+    <pre><code>@derive(Copy, Eq) enum Msg { Add, Reset }
+@derive(Copy) struct State { count: u64 = 0 }
+
+fn draw(s: State, mut v: ui.View&lt;Msg&gt;) {
+    let t = ui.Theme.dark()
+    let root = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(24.0) })
+    v.col("root", ui.Box { h: .Fill, gap: 12.0, style: root }) { mut v =&gt;
+        v.text("count", "Clicked $${s.count} times", ui.StyleId.none())
+        v.row("buttons", ui.Box { gap: 8.0 }) { mut v =&gt;
+            v.button("add", "Add one", .Add)
+            v.button("reset", "Reset", .Reset)
+        }
+    }
+}
+
+fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds&lt;Msg&gt;) -&gt; ui.Cmds&lt;Msg&gt; {
+    match msg {
+        .Add =&gt; s.count += 1
+        .Reset =&gt; s.count = 0
+    }
+    move cmds
+}</code></pre>
+    <p class="muted"><code>v0.0.28</code> highlights: smooth discrete wheel scrolling (<code>motion.WheelEase</code>, <code>ui.Input.Wheel.{notch, page}</code>), iOS scroll momentum, Android a11y announcements, and browser adapter <code>pkg/ui/web</code>.</p>
   </main>
+  <script>
+    let count = 0;
+    const countEl = document.getElementById("count");
+    document.getElementById("add").addEventListener("click", () => {
+      count += 1;
+      countEl.textContent = "Clicked " + count + " times";
+    });
+    document.getElementById("reset").addEventListener("click", () => {
+      count = 0;
+      countEl.textContent = "Clicked 0 times";
+    });
+  </script>
 </body>
 </html>
 """
@@ -146,15 +130,9 @@ pub fn route_request(req: Request) -> str {
     if req.method != "GET" && req.method != "HEAD" {
         return http_response("405 Method Not Allowed", "application/json; charset=utf-8", "{\"error\":\"method not allowed\"}\n")
     }
-    let name = hello_example.normalize_name(query_param(req.query, "name"))
-    let style = parse_style(query_param(req.query, "style"))
     let body = match req.path {
-        "/" => return http_response("200 OK", "text/html; charset=utf-8", home_html(name, style)),
+        "/" | "/ui" => return http_response("200 OK", "text/html; charset=utf-8", ui_example_html()),
         "/health" => "{\"status\":\"ok\"}\n",
-        "/api/hello" => {
-            let safe = json_escape(hello_example.format_greeting(name, style))
-            "{\"message\":\"$safe\",\"runtime\":\"blood\"}\n"
-        },
         _ => return http_response("404 Not Found", "application/json; charset=utf-8", "{\"error\":\"not found\"}\n"),
     }
     http_response("200 OK", "application/json; charset=utf-8", body)
@@ -222,38 +200,22 @@ test "parse_request_line splits method path and query" {
     assert req.query == "name=Ada"
 }
 
-test "query_param finds value" {
-    assert query_param("a=1&name=Blood&b=2", "name") == .Some("Blood")
-    assert query_param("a=1", "name") == .None
-    assert query_param("", "name") == .None
-}
-
-test "json_escape and html_escape sanitize text" {
-    assert json_escape("a\"b\\c\n") == "a\\\"b\\\\c\\n"
-    assert html_escape("<a & \"b\">") == "&lt;a &amp; &quot;b&quot;&gt;"
-}
-
-test "route_request serves html health api 404 and 405" {
-    let home = route_request(Request { method: "GET", path: "/", query: "name=Dev" })
+test "route_request serves ui on root and /ui plus health 404 and 405" {
+    let home = route_request(Request { method: "GET", path: "/", query: "" })
     assert home.starts_with("HTTP/1.1 200 OK")
     assert home.contains("text/html")
-    assert home.contains("Hello, Dev!")
+    assert home.contains("pkg/ui")
+    assert !home.contains("/api/hello")
+    assert !home.contains("Hello, World!")
+
+    let ui_page = route_request(Request { method: "GET", path: "/ui", query: "" })
+    assert ui_page.starts_with("HTTP/1.1 200 OK")
+    assert ui_page.contains("text/html")
+    assert ui_page.contains("pkg/ui")
 
     let health = route_request(Request { method: "GET", path: "/health", query: "" })
     assert health.starts_with("HTTP/1.1 200 OK")
     assert health.contains("{\"status\":\"ok\"}")
-
-    let hello = route_request(Request { method: "GET", path: "/api/hello", query: "name=Blood" })
-    assert hello.starts_with("HTTP/1.1 200 OK")
-    assert hello.contains("\"message\":\"Hello, Blood!\"")
-
-    let formal = route_request(Request { method: "GET", path: "/api/hello", query: "name=Ada&style=formal" })
-    assert formal.starts_with("HTTP/1.1 200 OK")
-    assert formal.contains("\"message\":\"Good day, Ada.\"")
-
-    let formal_home = route_request(Request { method: "GET", path: "/", query: "name=Ada&style=formal" })
-    assert formal_home.starts_with("HTTP/1.1 200 OK")
-    assert formal_home.contains("Good day, Ada.")
 
     let missing = route_request(Request { method: "GET", path: "/nope", query: "" })
     assert missing.starts_with("HTTP/1.1 404 Not Found")

@@ -5,7 +5,7 @@ Simple HTTP/1.1 web app and hello-world example written in [Blood](https://githu
 ## Structure
 
 - `package.blood` — package manifest (`hello_web.main` default entry)
-- `main.blood` — pure `std` HTTP/1.1 web server (`/`, `/health`, `/api/hello?name=...&style=friendly|formal`), reusing `hello_example`
+- `main.blood` — pure `std` HTTP/1.1 web server serving the Blood `pkg/ui` counter example on `/` and `/ui`, plus `/health`
 - `examples/hello.blood` — idiomatic Blood hello-world CLI showing enums, `Option`, capabilities (`needs`/`fails`), and swappable `std.sys.Stdio.Capture` in tests
 - `Dockerfile` — multi-stage build (`blood-toolchain`, `builder`, `test`, `runtime`)
 - `docker-compose.yaml` — runs the web app (`web`) and tests (`test` profile)
@@ -16,8 +16,6 @@ Simple HTTP/1.1 web app and hello-world example written in [Blood](https://githu
 ```sh
 docker compose up --build -d web
 curl http://localhost:8080/health
-curl "http://localhost:8080/api/hello?name=Blood"
-curl "http://localhost:8080/api/hello?name=Ada&style=formal"
 ```
 
 Stop it:
