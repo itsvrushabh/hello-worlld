@@ -26,6 +26,7 @@ WORKDIR /app
 
 FROM blood-toolchain AS builder
 COPY package.blood main.blood ./
+COPY examples ./examples
 RUN blood check && blood lint && blood test && blood build hello_web.main -o /app/server
 
 FROM builder AS test

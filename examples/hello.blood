@@ -1,0 +1,104 @@
+/// Idiomatic Blood hello-world example showing capabilities, error handling,
+/// ownership, and swappable I/O in tests.
+///
+/// Run with:
+///   blood run hello_example.main -- Blood
+///   blood test examples/hello.blood
+namespace hello_example
+
+/// Supported greeting styles.
+@derive(Eq, Copy)
+pub enum Style {
+    Friendly,
+    Formal,
+}
+
+/// Normalize user input, falling back to "World" when blank.
+pub fn normalize_name(raw: Option<str>) -> str {
+    let .Some(text) = raw else { return "World" }
+    let trimmed = text.trim()
+    if trimmed.is_empty() {
+        "World"
+    } else {
+        trimmed.clone()
+    }
+}
+
+/// Build a greeting string using string interpolation and exhaustive `match`.
+pub fn format_greeting(name: str, style: Style) -> str {
+    match style {
+        .Friendly => "Hello, $name!",
+        .Formal => "Good day, $name.",
+    }
+}
+
+/// Parse an optional `--formal` flag and optional name from CLI arguments.
+/// `std.os.args()` starts at index 0 with the first user argument (not argv[0]).
+pub fn parse_args(args: [str]) -> (str, Style) {
+    let style = Style.Friendly
+    let name = ""
+    for arg in args {
+        if arg == "--formal" {
+            style = Style.Formal
+        } else if name.is_empty() {
+            name = arg.clone()
+        }
+    }
+    let final_name = if name.is_empty() { "World" } else { name }
+    (final_name, style)
+}
+
+/// Print the greeting using explicit `std.sys.Stdio` capability so tests can capture output.
+pub fn greet(name: str, style: Style) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let msg = format_greeting(name, style)
+    std.sys.Stdio.write_out("$msg\n")?
+}
+
+/// Entrypoint demonstrating `needs`, `fails`, and structured exit codes.
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let args = std.os.args()
+    let (name, style) = parse_args(args.view_of())
+    let clean = normalize_name(.Some(name))
+    try {
+        greet(clean, style)?
+        0
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("failed to write greeting")
+            1
+        },
+    }
+}
+
+test "normalize_name falls back on missing or blank input" {
+    assert normalize_name(.None) == "World"
+    assert normalize_name(.Some("")) == "World"
+    assert normalize_name(.Some("   ")) == "World"
+    assert normalize_name(.Some("  Blood  ")) == "Blood"
+}
+
+test "format_greeting handles both styles" {
+    assert format_greeting("Blood", .Friendly) == "Hello, Blood!"
+    assert format_greeting("Blood", .Formal) == "Good day, Blood."
+}
+
+test "parse_args reads name and optional --formal flag" {
+    let (n1, s1) = parse_args([])
+    assert n1 == "World"
+    assert s1 == .Friendly
+
+    let (n2, s2) = parse_args(["Ada"])
+    assert n2 == "Ada"
+    assert s2 == .Friendly
+
+    let (n3, s3) = parse_args(["--formal", "Ada"])
+    assert n3 == "Ada"
+    assert s3 == .Formal
+}
+
+test "greet writes output to swappable Stdio layer" {
+    provide { std.sys.Stdio.Capture } {
+        greet("Blood", .Friendly)?
+        assert std.sys.Stdio.Capture.stdout_text()? == "Hello, Blood!\n"
+    }
+}

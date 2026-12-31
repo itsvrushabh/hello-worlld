@@ -98,8 +98,17 @@ pub fn http_response(status: str, content_type: str, body: str) -> str {
     "HTTP/1.1 $status\r\nContent-Type: $content_type\r\nContent-Length: ${body.len()}\r\nConnection: close\r\n\r\n$body"
 }
 
-pub fn home_html(name: str) -> str {
-    let safe_name = html_escape(name)
+pub fn parse_style(raw: Option<str>) -> hello_example.Style {
+    let .Some(text) = raw else { return hello_example.Style.Friendly }
+    if text.trim() == "formal" {
+        hello_example.Style.Formal
+    } else {
+        hello_example.Style.Friendly
+    }
+}
+
+pub fn home_html(name: str, style: hello_example.Style) -> str {
+    let greeting = html_escape(hello_example.format_greeting(name, style))
     """
 <!doctype html>
 <html lang="en">
@@ -120,11 +129,12 @@ pub fn home_html(name: str) -> str {
 </head>
 <body>
   <main>
-    <h1>Hello, $safe_name!</h1>
+    <h1>$greeting</h1>
     <p>Served directly by a native Blood HTTP/1.1 binary running in Docker.</p>
     <ul>
       <li><a href="/health"><code>GET /health</code></a> - health check JSON</li>
-      <li><a href="/api/hello?name=Blood"><code>GET /api/hello?name=Blood</code></a> - greeting API</li>
+      <li><a href="/api/hello?name=Blood"><code>GET /api/hello?name=Blood</code></a> - friendly greeting API</li>
+      <li><a href="/api/hello?name=Ada&amp;style=formal"><code>GET /api/hello?name=Ada&amp;style=formal</code></a> - formal greeting API</li>
     </ul>
   </main>
 </body>
@@ -136,13 +146,14 @@ pub fn route_request(req: Request) -> str {
     if req.method != "GET" && req.method != "HEAD" {
         return http_response("405 Method Not Allowed", "application/json; charset=utf-8", "{\"error\":\"method not allowed\"}\n")
     }
-    let name = query_param(req.query, "name") ?? "World"
+    let name = hello_example.normalize_name(query_param(req.query, "name"))
+    let style = parse_style(query_param(req.query, "style"))
     let body = match req.path {
-        "/" => return http_response("200 OK", "text/html; charset=utf-8", home_html(name)),
+        "/" => return http_response("200 OK", "text/html; charset=utf-8", home_html(name, style)),
         "/health" => "{\"status\":\"ok\"}\n",
         "/api/hello" => {
-            let safe = json_escape(name)
-            "{\"message\":\"Hello, $safe!\",\"runtime\":\"blood\"}\n"
+            let safe = json_escape(hello_example.format_greeting(name, style))
+            "{\"message\":\"$safe\",\"runtime\":\"blood\"}\n"
         },
         _ => return http_response("404 Not Found", "application/json; charset=utf-8", "{\"error\":\"not found\"}\n"),
     }
@@ -235,6 +246,14 @@ test "route_request serves html health api 404 and 405" {
     let hello = route_request(Request { method: "GET", path: "/api/hello", query: "name=Blood" })
     assert hello.starts_with("HTTP/1.1 200 OK")
     assert hello.contains("\"message\":\"Hello, Blood!\"")
+
+    let formal = route_request(Request { method: "GET", path: "/api/hello", query: "name=Ada&style=formal" })
+    assert formal.starts_with("HTTP/1.1 200 OK")
+    assert formal.contains("\"message\":\"Good day, Ada.\"")
+
+    let formal_home = route_request(Request { method: "GET", path: "/", query: "name=Ada&style=formal" })
+    assert formal_home.starts_with("HTTP/1.1 200 OK")
+    assert formal_home.contains("Good day, Ada.")
 
     let missing = route_request(Request { method: "GET", path: "/nope", query: "" })
     assert missing.starts_with("HTTP/1.1 404 Not Found")
